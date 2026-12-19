@@ -118,6 +118,10 @@ make_app() {
     # The benchmark's model picks (best overall, best value, best local per
     # provider), read by the app for its defaults and the Models page.
     cp ../src/freefall/model_picks.json "$app/Contents/Resources/model_picks.json"
+    # UI translations (Settings > General > App language).
+    for lp in Resources/*.lproj; do
+      [ -d "$lp" ] && cp -R "$lp" "$app/Contents/Resources/"
+    done
   fi
   printf 'APPL????' > "$app/Contents/PkgInfo"
   # A File Provider (iCloud/OneDrive) syncing this folder re-stamps Finder

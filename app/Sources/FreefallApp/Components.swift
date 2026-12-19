@@ -180,8 +180,8 @@ struct CanopySwitch: ToggleStyle {
 }
 
 struct FormHeader: View {
-    let text: String
-    init(_ text: String) { self.text = text }
+    let text: LocalizedStringKey
+    init(_ text: LocalizedStringKey) { self.text = text }
     var body: some View { Text(text).font(T.caption).foregroundStyle(P.ink3) }
 }
 

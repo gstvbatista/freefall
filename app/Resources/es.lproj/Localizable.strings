@@ -1,0 +1,176 @@
+/* Freefall — Español. Las claves son las cadenas en inglés del código. "Freefall" y "buddy" son nombres del producto y no se traducen. */
+
+/* General / popover */
+"Settings" = "Ajustes";
+"Quit" = "Salir";
+"Stop" = "Detener";
+"Stop everything" = "Detener todo";
+"Cancel" = "Cancelar";
+"Now" = "Ahora";
+"Later" = "Después";
+"Skip" = "Omitir";
+"Save" = "Guardar";
+"Remove" = "Quitar";
+"Replace" = "Reemplazar";
+"Retry" = "Reintentar";
+"Try again" = "Reintentar";
+"Search" = "Buscar";
+"See all" = "Ver todo";
+"Share" = "Compartir";
+"Copy" = "Copiar";
+"Copy log" = "Copiar registro";
+"Copy a report" = "Copiar un informe";
+"Dismiss" = "Descartar";
+"Download" = "Descargar";
+"Download…" = "Descargar…";
+"Default" = "Predeterminado";
+"In use" = "En uso";
+"Use" = "Usar";
+"Test" = "Probar";
+"Change" = "Cambiar";
+"Check again" = "Comprobar de nuevo";
+"I understand" = "Entendido";
+"Hold" = "Mantén";
+"to talk from any app" = "para hablar desde cualquier app";
+"to talk, in any app." = "para hablar, en cualquier app.";
+"Nothing yet. Ask for something above." = "Nada aún. Pide algo arriba.";
+"Just looking? Use the Demo model" = "¿Solo mirando? Usa el modelo Demo";
+"Task" = "Tarea";
+"History" = "Historial";
+"Live" = "Live";
+"Mode" = "Modo";
+"Model" = "Modelo";
+"Waited for you" = "Te esperó";
+"Something not working?" = "¿Algo no funciona?";
+"Open the command box" = "Abrir la caja de comandos";
+"Replay in Dry-run" = "Repetir en Dry-run";
+
+/* Secciones de Ajustes */
+"Behaviour" = "Comportamiento";
+"Drawing on screen" = "Dibujo en pantalla";
+"Startup" = "Inicio";
+"Safety" = "Seguridad";
+"Brain" = "Cerebro";
+"Memory" = "Memoria";
+"Voice" = "Voz";
+"Speech to text" = "Voz a texto";
+"Speech recognition" = "Reconocimiento de voz";
+"Spoken replies" = "Respuestas habladas";
+"Models on this Mac" = "Modelos en este Mac";
+"API keys" = "Claves de API";
+"Keys" = "Claves";
+"Key" = "Clave";
+"Permissions" = "Permisos";
+"Setup" = "Configuración";
+"Onboarding" = "Bienvenida";
+"What leaves your Mac" = "Qué sale de tu Mac";
+"What the model sees" = "Qué ve el modelo";
+"Microphone" = "Micrófono";
+"Input mode" = "Modo de entrada";
+"Provider and model" = "Proveedor y modelo";
+"Other models" = "Otros modelos";
+"Notes for one app" = "Notas para una app";
+"Preference" = "Preferencia";
+"Language" = "Idioma";
+
+/* Comportamiento */
+"Show the buddy" = "Mostrar el buddy";
+"Follow my cursor when idle" = "Seguir mi cursor en reposo";
+"Hide the buddy when idle" = "Ocultar el buddy en reposo";
+"It comes back as soon as you talk or a task starts." = "Vuelve en cuanto hablas o empieza una tarea.";
+"Let Freefall draw on my screen" = "Dejar que Freefall dibuje en mi pantalla";
+"Let the model see its drawings" = "Dejar que el modelo vea sus dibujos";
+"Let the model see Freefall" = "Dejar que el modelo vea Freefall";
+"Boxes, arrows, numbered steps, notes and written answers. Esc clears them; click one to dismiss it." = "Cajas, flechas, pasos numerados, notas y respuestas escritas. Esc las borra; haz clic en una para descartarla.";
+"On: the drawings are in the screenshots, so the model can check where it drew. Private mode never includes them." = "Activado: los dibujos aparecen en las capturas, así el modelo comprueba dónde dibujó. El modo privado nunca los incluye.";
+"Off: the buddy, pills and popover are hidden from screen capture." = "Desactivado: el buddy, las píldoras y el popover quedan fuera de la captura de pantalla.";
+"Pointer speed" = "Velocidad del puntero";
+"Slow" = "Lenta";
+"Normal" = "Normal";
+"Fast" = "Rápida";
+"Answers disappear after" = "Las respuestas desaparecen tras";
+"The written answers in the corner count down and dismiss themselves. Hovering pauses it; 0 keeps them until dismissed." = "Las respuestas escritas de la esquina cuentan atrás y se descartan solas. Pasar el cursor lo pausa; 0 las mantiene hasta que las cierres.";
+"Open Freefall at login" = "Abrir Freefall al iniciar sesión";
+"Open the sign-in page" = "Abrir la página de acceso";
+"Run onboarding again" = "Repetir la bienvenida";
+"Restore ⌃Space" = "Restaurar ⌃Space";
+"Also stop with" = "Detener también con";
+"Esc twice, always on" = "Esc dos veces, siempre activo";
+"Esc twice always stops everything and cannot be changed. Shortcuts macOS already uses (Spotlight, screenshots, app switching and others) are refused." = "Esc dos veces siempre detiene todo y no se puede cambiar. Los atajos que macOS ya usa (Spotlight, capturas, cambio de apps y otros) se rechazan.";
+"Push to talk (hold)" = "Pulsar para hablar (mantener)";
+
+/* Seguridad */
+"Ask before…" = "Preguntar antes de…";
+"One switch per kind of action. An action the gate cannot classify asks while any of the first four is on." = "Un interruptor por tipo de acción. Una acción que el gate no puede clasificar pregunta mientras cualquiera de los cuatro primeros esté activo.";
+"Sending (messages, posts, submits)" = "Enviar (mensajes, publicaciones, formularios)";
+"Deleting (remove, erase, uninstall)" = "Borrar (quitar, eliminar, desinstalar)";
+"Paying (purchases, transfers, orders)" = "Pagar (compras, transferencias, pedidos)";
+"Entering passwords or keys" = "Introducir contraseñas o claves";
+"Quitting an app, closing a window or tab" = "Salir de una app, cerrar ventana o pestaña";
+"Countdown" = "Cuenta atrás";
+"How long a confirmation waits. If you don't choose Now, Freefall does not do it." = "Cuánto espera una confirmación. Si no eliges Ahora, Freefall no lo hace.";
+"Allow Drive mode" = "Permitir el modo Drive";
+"Drive uses your real mouse and keyboard. Press Esc twice to stop." = "Drive usa tu ratón y teclado reales. Pulsa Esc dos veces para detenerlo.";
+"Pointer tolerance" = "Tolerancia del puntero";
+"Confirm / cancel" = "Confirmar / cancelar";
+
+/* Voz */
+"Understand speech with" = "Entender la voz con";
+"Apple Speech" = "Apple Speech";
+"Apple Speech (on this Mac)" = "Apple Speech (en este Mac)";
+"Cloud" = "Nube";
+"On this Mac" = "En este Mac";
+"OpenAI (cloud)" = "OpenAI (nube)";
+"ElevenLabs (cloud)" = "ElevenLabs (nube)";
+"Voice engine" = "Motor de voz";
+"Voice ID from elevenlabs.io" = "Voice ID de elevenlabs.io";
+"ElevenLabs key saved in Keychain" = "Clave de ElevenLabs guardada en el Llavero";
+"Saved in Keychain" = "Guardada en el Llavero";
+"Could not save to Keychain. Try again." = "No se pudo guardar en el Llavero. Inténtalo de nuevo.";
+"Speak replies" = "Hablar las respuestas";
+"Off by default. Answers are always written on screen; this reads them out loud too." = "Desactivado por defecto. Las respuestas siempre aparecen escritas en pantalla; esto también las lee en voz alta.";
+"Play a test reply" = "Reproducir una respuesta de prueba";
+"Rate" = "Velocidad";
+"Speed" = "Velocidad";
+"Voice stays on this Mac" = "La voz se queda en este Mac";
+"macOS's own speech recognition. No download, no key; your voice stays on this Mac." = "El reconocimiento de voz del propio macOS. Sin descarga, sin clave; tu voz se queda en este Mac.";
+"No download. Your voice goes with your request, to the companies you agreed to." = "Sin descarga. Tu voz va con tu petición, a las empresas que aceptaste.";
+"The language you speak. It goes to speech to text and tells the model how to read your request. Applies to the brain Freefall starts." = "El idioma que hablas. Va al voz-a-texto y le dice al modelo cómo leer tu petición. Aplica al cerebro que Freefall inicia.";
+"The microphone opens while you hold the talk keys, and stays open while Live is on. A chosen microphone that is unplugged falls back to the system default." = "El micrófono se abre mientras mantienes las teclas de hablar, y sigue abierto con Live activo. Un micrófono elegido que se desconecta vuelve al predeterminado del sistema.";
+"System default" = "Predeterminado del sistema";
+"Not connected (system default)" = "No conectado (predeterminado del sistema)";
+
+/* Cerebro / modelos */
+"Start the brain automatically" = "Iniciar el cerebro automáticamente";
+"When nothing answers at a local brain URL, Freefall starts one with your model and keys." = "Cuando nada responde en la URL local del cerebro, Freefall inicia uno con tu modelo y claves.";
+"Use my ChatGPT plan" = "Usar mi plan de ChatGPT";
+"Sign in with ChatGPT" = "Iniciar sesión con ChatGPT";
+"Signed in on this Mac" = "Con sesión iniciada en este Mac";
+"No signed-in agent found on this Mac. Set one up below." = "No hay ningún agente con sesión en este Mac. Configura uno abajo.";
+"Looking for agents signed in on this Mac" = "Buscando agentes con sesión en este Mac";
+"Check for updates once a day" = "Buscar actualizaciones una vez al día";
+"Save without checking" = "Guardar sin comprobar";
+
+/* Memoria y notas */
+"Remember my recent tasks and preferences" = "Recordar mis tareas recientes y preferencias";
+"Clear memory" = "Borrar la memoria";
+"Nothing remembered yet." = "Nada recordado aún.";
+"Add note" = "Añadir nota";
+"Remove all notes" = "Quitar todas las notas";
+"Every note for this app is deleted. This cannot be undone." = "Se borran todas las notas de esta app. No se puede deshacer.";
+"One line, up to 200 characters" = "Una línea, hasta 200 caracteres";
+"Pick an app" = "Elegir una app";
+"Choose a running app" = "Elegir una app abierta";
+"App" = "App";
+"App to share" = "App a compartir";
+"Whole screen" = "Pantalla completa";
+"Private mode: one app" = "Modo privado: una app";
+"Careful" = "Cuidadoso";
+"Careful waits for the screen to settle after every step." = "Cuidadoso espera a que la pantalla se asiente tras cada paso.";
+
+/* Idioma de la app (nuevo) */
+"App language" = "Idioma de la app";
+"Takes effect after you reopen Freefall." = "Surte efecto cuando vuelvas a abrir Freefall.";
+"English" = "English";
+"Português (Brasil)" = "Português (Brasil)";
+"Español" = "Español";

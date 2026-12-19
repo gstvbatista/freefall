@@ -207,6 +207,20 @@ final class AppState: ObservableObject {
         }
     }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
+    /// The app's own UI language: "" = the system's, else "en", "pt-BR" or
+    /// "es" (CFBundleLocalizations). Applied through AppleLanguages on the
+    /// standard defaults, the macOS way; takes effect on the next launch.
+    @Published var appLanguage: String {
+        didSet {
+            defaults.set(appLanguage, forKey: "appLanguage")
+            if appLanguage.isEmpty {
+                UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+            } else {
+                UserDefaults.standard.set([appLanguage], forKey: "AppleLanguages")
+            }
+        }
+    }
+
     /// Seconds idle before the buddy hides itself (0 = never).
     @Published var buddyIdleHide: Double {
         didSet {
@@ -539,6 +553,7 @@ final class AppState: ObservableObject {
         countdown = min(10, max(1, storedCountdown))
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         buddyIdleHide = d.object(forKey: "buddyIdleHide") as? Double ?? 30
+        appLanguage = d.string(forKey: "appLanguage") ?? ""
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeFreefall = d.bool(forKey: "seeFreefall")

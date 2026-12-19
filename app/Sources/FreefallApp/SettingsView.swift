@@ -70,6 +70,13 @@ struct SettingsView: View {
     var general: some View {
         Form {
             Section(header: FormHeader("Behaviour")) {
+                Picker("App language", selection: $state.appLanguage) {
+                    Text("System default").tag("")
+                    Text("English").tag("en")
+                    Text("Português (Brasil)").tag("pt-BR")
+                    Text("Español").tag("es")
+                }
+                Text("Takes effect after you reopen Freefall.").font(T.callout).foregroundStyle(P.ink2)
                 LabeledContent("Input mode") {
                     ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 320)
                 }
