@@ -19,6 +19,9 @@ public struct SessionConfig {
     /// Ask before sending, deleting, paying or entering credentials. Off: ask
     /// only before quitting an app or closing a window or tab.
     public var confirmations = true
+    /// Which kinds of confirmation ask (send, delete, pay, credentials,
+    /// close); nil = all of them while `confirmations` is on.
+    public var askCategories: [String]?
     /// How long the confirmation pill waits before answering no. The brain's
     /// countdown is a backstop (it keeps the request open longer); Settings
     /// picks this shorter one. 10 matches the old hard cap.
@@ -56,9 +59,15 @@ public struct SessionConfig {
     public var speech: SpeechSettings?
     /// The OpenAI key for the optional cloud voice, read only when it is picked.
     public var speechKey: () -> String? = { nil }
+    /// The ElevenLabs key for its cloud voice, read only when it is picked.
+    public var elevenLabsKey: () -> String? = { nil }
     /// Push to talk's last speech path (OnDeviceSpeech.swift): nil = none
     /// (freefall-client). The app passes Apple's on-device recognizer.
     public var onDeviceSpeech: OnDeviceRecognizer?
+    /// The user picked Apple's speech as the speech-to-text itself
+    /// (Settings > Voice), so transcribing here is the plan, not a fallback:
+    /// no "until your speech setting works" notice.
+    public var appleSpeechPrimary = false
     /// The language Apple's on-device speech listens for.
     public var speechLocale: Locale = .current
     /// Install the listen-only takeover tap. Drive always installs it; only
@@ -236,14 +245,18 @@ public final class ClientSession {
             return self.capturer?.bound
         }
         simulation.targetBrowser = browser
-        if let s = config.speech { setSpeech(s, key: config.speechKey) }
+        if let s = config.speech { setSpeech(s, key: config.speechKey, elevenLabsKey: config.elevenLabsKey) }
     }
 
     /// Swap the voice (Settings > Voice changed): stops the old one first.
-    public func setSpeech(_ settings: SpeechSettings?, key: () -> String?) {
+    public func setSpeech(_ settings: SpeechSettings?, key: () -> String?,
+                          elevenLabsKey: () -> String? = { nil }) {
         speaker?.stop()
-        speaker = settings.flatMap { Speech.make($0, openAIKey: key) }
+        speaker = settings.flatMap { Speech.make($0, openAIKey: key, elevenLabsKey: elevenLabsKey) }
         if let cloud = speaker as? OpenAISpeech {
+            cloud.onError = { [weak self] m in DispatchQueue.main.async { self?.events.log(m) } }
+        }
+        if let cloud = speaker as? ElevenLabsSpeech {
             cloud.onError = { [weak self] m in DispatchQueue.main.async { self?.events.log(m) } }
         }
     }
@@ -340,7 +353,8 @@ public final class ClientSession {
     func opened() {
         let displays = Displays.all().map(Displays.info)
         let create = SessionCreate(displays: displays, mode: config.mode, inputBackend: executor.inputBackend, targetApp: config.targetApp,
-                                   capture: config.captureMode, confirmations: config.confirmations, capabilities: capabilities)
+                                   capture: config.captureMode, confirmations: config.confirmations,
+                                   ask: config.askCategories, capabilities: capabilities)
         var data = (try? JSONValue.from(create)) ?? [:]
         if case .object(var o) = data {
             o["drive_consent"] = .bool(config.driveConsent)
@@ -554,11 +568,25 @@ public final class ClientSession {
         let choice = await SpeechFallback.choose(brainAsked: e.speech_fallback == true, recognizer: recognizer,
                                                  locale: locale, hasAudio: !pcm.isEmpty)
         var text: String?
+        var failure: String?
         if choice == .appleOnDevice, let recognizer {
-            text = try? await recognizer.transcribe(pcm, locale: locale)
+            do { text = try await recognizer.transcribe(pcm, locale: locale) } catch { failure = "\(error)" }
+        }
+        var err = e
+        // Apple Speech picked on purpose: name the real blocker instead of
+        // the brain's generic line, so the fix is one step away.
+        if config.appleSpeechPrimary, !pcm.isEmpty {
+            if let failure {
+                err.message = "Apple Speech error: \(failure.prefix(120))"
+            } else if choice == .setUp, let r = recognizer {
+                err.message = r.supportsOnDevice(locale)
+                    ? "Enable Speech Recognition for Freefall: System Settings > Privacy & Security > Speech Recognition."
+                    : "Apple Speech cannot recognize \(locale.identifier) on this Mac. Pick another language in Settings > Voice."
+            }
         }
         let heard = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        await MainActor.run { self.finishOnDevice(heard, after: e) }
+        let final = err
+        await MainActor.run { self.finishOnDevice(heard, after: final) }
     }
 
     func finishOnDevice(_ text: String, after e: ErrorEvent) {
@@ -568,7 +596,10 @@ public final class ClientSession {
             return
         }
         events.log("push to talk: transcribed with Apple's on-device speech (\(e.message))")
-        if saidOnDeviceNotice {
+        if config.appleSpeechPrimary {
+            // The chosen speech path, not a fallback: same look as brain-side
+            // speech-to-text (the request shows as a task; no bubble, no notice).
+        } else if saidOnDeviceNotice {
             overlay?.model.transcript(text)
         } else {
             saidOnDeviceNotice = true
@@ -1039,9 +1070,26 @@ public final class ClientSession {
                            clip: inkClip(m)))
     }
 
-    /// A `say` line: the bubble, and the voice unless Live is talking itself.
+    /// An answer card's markdown as plain words for the voice: link targets,
+    /// code fences and emphasis marks are dropped, never read out.
+    static func spokenAnswer(_ markdown: String) -> String {
+        var t = markdown.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"[*_`#>|]+"#, with: " ", options: .regularExpression)
+        return t.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A `say` line: the corner answer card (with its countdown ring), and
+    /// the voice unless Live is talking itself. The bubble only when the
+    /// card cannot be added (drawing limit).
     func say(_ text: String) {
-        overlay?.model.say(text)
+        var carded = false
+        if let o = overlay {
+            let item = DrawItem(spec: DrawSpec(shape: .answer, text: text),
+                                place: DrawPlacement(rect: .zero), start: BuddyModel.now)
+            carded = (try? o.drawing.store.add(item)) != nil
+        }
+        if !carded { overlay?.model.say(text) }
         if live == nil, !stopped { speaker?.speak(text) }
         events.say(text)
     }
@@ -1192,6 +1240,11 @@ public final class ClientSession {
                     return
                 }
                 if let w = win { o.drawing.anchor(window: w.id, origin: w.origin) }
+                // Speak replies covers answer cards too: the card is the
+                // written reply, so the voice reads it like a `say` line.
+                if spec.shape == .answer, self.live == nil, !self.stopped, let t = spec.text {
+                    self.speaker?.speak(Self.spokenAnswer(t))
+                }
                 self.events.guide(GuideMark(kind: spec.shape.rawValue,
                                             point: spec.shape == .arrow || spec.shape == .line ? place.points.last : place.anchor,
                                             rect: place.rect, label: spec.text))

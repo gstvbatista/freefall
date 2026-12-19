@@ -147,6 +147,11 @@
         "drive_consent": {"type": "boolean"},
         "capture": {"enum": ["screen", "app"]},
         "confirmations": {"type": "boolean"},
+        "ask": {
+          "type": "array",
+          "items": {"enum": ["send", "delete", "pay", "credentials", "close"]},
+          "description": "Which kinds of confirmation ask. Absent: all of them. Only the owner may narrow the list."
+        },
         "platform": {"enum": ["macos", "windows", "linux"], "description": "The keyboard the planner writes for: ctrl shortcuts on windows and linux, cmd on macos. Absent: the brain assumes its own OS."},
         "app_notes": {"type": "boolean"},
         "owner_nonce": {"type": "string", "pattern": "^[A-Za-z0-9]{32,128}$", "description": "Fresh per session, from the app that started the brain only."},

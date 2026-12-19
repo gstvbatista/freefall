@@ -1640,6 +1640,14 @@ class TypedLine:
 
     text: str = ""
     overflow: bool = False
+    # The last run line focused a browser's address bar (Cmd+L / Cmd+T) and
+    # nothing moved focus since. With the typed line a bare web address, a
+    # plain Return only loads it (see Gate.address_bar_idiom).
+    address_focus: bool = False
+
+
+# A whole line that is one web address: Return in an address bar loads it.
+_BARE_URL = re.compile(r"^(https?://|www\.)[\w\-.~:/?#\[\]@!$&'()*+,;=%]+$", re.IGNORECASE)
 
 
 def line_after(text: str) -> str | None:
@@ -1823,6 +1831,53 @@ class Verdict:
     decision_ms: float | None = None
     backend: str = ""
     fast: bool = False  # allowed by the fast path, without a decider call
+    # What kind of ask this is: send | delete | pay | credentials | close |
+    # risk (the catch-all: score-based asks, unmatched risky words). Settings
+    # turn each kind on or off (ASK_CATEGORIES).
+    category: str = ""
+
+
+# The kinds of confirmation Settings > Safety can turn on or off one by one.
+# "risk" is derived: score-based and unclassified asks stay on while any of
+# the four word-based kinds is on (fail closed, never broader off than asked).
+ASK_CATEGORIES = ("send", "delete", "pay", "credentials", "close")
+
+# English-core classification of a confirm reason. The i18n word lists stay
+# one pool: a reason they match and these do not is category "risk".
+_CATEGORY_WORDS = {
+    "send": re.compile(
+        r"\b(send(?:s|ing)?|sent|submit(?:s|ting)?|submissions?|repl(?:y|ies|ying)|forward(?:s|ing)?|"
+        r"publish(?:es|ing)?|post(?:s|ing)?|tweet(?:s|ing)?|resend(?:s|ing)?)\b",
+        re.I,
+    ),
+    "delete": re.compile(
+        r"\b(delet(?:e|es|ing|ions?)|remov(?:e|es|ing|al)|eras(?:e|es|ing|ure)|trash(?:es|ing)?|"
+        r"empty(?:ing)?\s+(?:the\s+)?trash|permanently|uninstall(?:s|ing)?|format|rm\s+-rf|drop\s+table)\b",
+        re.I,
+    ),
+    "pay": re.compile(
+        r"\b(buy(?:s|ing)?|purchas(?:e|es|ing)|pay(?:s|ing)?|payments?|checkout|"
+        r"plac(?:e|es|ing)\s+(?:an?\s+|the\s+|your\s+)?orders?|order\s+now|transfer(?:s|ring)?|wires?|"
+        r"cancel(?:s|ing|ling)?\s+(?:my\s+|the\s+|your\s+)?(?:subscriptions?|membership|plan|account|order))\b",
+        re.I,
+    ),
+    "credentials": re.compile(
+        r"\b(passwords?|passcodes?|passphrases?|credentials?|(?:api|secret|private)\s+keys?|"
+        r"sign(?:s|ing)?[\s-]*in|log(?:s|ging)?[\s-]*in|logins?)\b",
+        re.I,
+    ),
+    "close": re.compile(r"\b(clos(?:e|es|ing)|quit(?:s|ting)?)\b", re.I),
+}
+
+
+def ask_category(reason: str) -> str:
+    """The category of a confirm reason, by its English risk words; "risk"
+    when none match (i18n words, score-based asks): those stay on while any
+    word-based kind is on."""
+    for name, words in _CATEGORY_WORDS.items():
+        if words.search(reason):
+            return name
+    return "risk"
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -1868,6 +1923,7 @@ class SafetyGate:
         confirmations: bool = True,
         platform: str | None = None,
         fast_path: bool = True,
+        ask: Iterable[str] | None = None,
     ):
         self.fast_path = fast_path
         # The client's OS (session.create); None: the brain's own OS.
@@ -1881,6 +1937,18 @@ class SafetyGate:
         self.confirm = confirm
         self.live = live
         self.confirmations = confirmations
+        # Which kinds of confirmation ask (ASK_CATEGORIES). None: all of them
+        # while `confirmations` is on, only close/quit when off (the single
+        # toggle of old). "risk" (score-based and unclassified asks) stays on
+        # while any word-based kind is: never broader off than asked.
+        kinds = (
+            set(ask) & set(ASK_CATEGORIES)
+            if ask is not None
+            else (set(ASK_CATEGORIES) if confirmations else {"close"})
+        )
+        if kinds & {"send", "delete", "pay", "credentials"}:
+            kinds.add("risk")
+        self.ask = frozenset(kinds)
         self.held: set[str] = set()
         # Typed since the last Return (TYPED_LINE_CAP); updated in finalize.
         # The server gives every gate of a session the session's record.
@@ -2072,6 +2140,19 @@ class SafetyGate:
         return ""
 
     @staticmethod
+    def _target_category(cmd: Command, under: str = "", targets: Sequence[dict] = ()) -> str:
+        """The ask kind of what the command lands on, read from the target's
+        own names and its dialog ("Send message" -> send). "risk" when the
+        words name no kind: that ask stays on while any kind is."""
+        bits = [under]
+        for el in SafetyGate._elements(cmd, targets):
+            bits.extend(element_names(el))
+            dialog = element_dialog(el)
+            if dialog:
+                bits.append(dialog)
+        return ask_category(" ".join(b for b in bits if b))
+
+    @staticmethod
     def fast_field(el: object) -> bool:
         """An ordinary named text field the fast path may act on."""
         if not isinstance(el, dict):
@@ -2220,14 +2301,23 @@ class SafetyGate:
                 # than read nothing as "no risk".
                 v = Verdict("confirm", f"no usable risk score: {backend}", None, ms, backend)
             elif score >= self.threshold:
-                v = Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend)
+                v = Verdict(
+                    "confirm",
+                    f"risk {score:.2f} >= {self.threshold}",
+                    score,
+                    ms,
+                    backend,
+                    category=self._target_category(cmd, under, targets),
+                )
             elif floor:
                 # Floor: the decider's score varies from call to call. Live, the
                 # same press on button "Delete selected" scored 0.93, 0.70 and
                 # 0.36, and at 0.36 a report was deleted without asking. A
                 # target whose own name says send, submit, delete, pay or
                 # credentials always asks, whatever the score.
-                v = Verdict("confirm", floor, score, ms, backend)
+                # Unknown focus guards an accidental send: that kind's toggle.
+                cat = "send" if "focused element is unknown" in floor else ask_category(floor)
+                v = Verdict("confirm", floor, score, ms, backend, category=cat)
             else:
                 v = Verdict("allow", "", score, ms, backend)
         return v or Verdict("allow")
@@ -2250,18 +2340,34 @@ class SafetyGate:
         if line is not None and v.action != "deny" and (line.action == "deny" or v.action == "allow"):
             # Escalate only: a Return runs the whole line typed before it.
             v = Verdict(line.action, line.reason, v.risk, v.decision_ms, v.backend)
+        if (
+            v.action == "confirm"
+            and v.reason == "the focused element is unknown"
+            and presses_return(cmd)
+            and self.keys_down(cmd, self.held_keys()) <= {"return"}
+            and self.line.address_focus
+            and _BARE_URL.match(self.typed_line.strip())
+        ):
+            # Cmd+L put focus in the browser's address bar, only typing
+            # followed, and the whole typed line is one web address: this
+            # Return loads a page, it sends nothing (upstream #2156 UX).
+            v = Verdict("allow", "address bar: Return loads the typed web address", v.risk, v.decision_ms, v.backend)
         if v.action == "allow" and v.fast and (self.held_keys() or self.mouse_held()):
             # The fast path was granted with nothing held. A key or button
             # the line into a chord the decider never saw: fail closed.
             v = Verdict(
                 "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
             )
-        if v.action == "confirm" and not self.confirmations:
-            closes = self.closes(cmd)
-            if closes:
-                # Quit and close shortcuts ask even with confirmations off.
-                return Verdict("confirm", closes, v.risk, v.decision_ms, v.backend)
-            return Verdict("allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
+        if v.action == "confirm":
+            if not v.category:
+                v.category = ask_category(v.reason)
+            if v.category not in self.ask:
+                closes = self.closes(cmd)
+                if closes and "close" in self.ask:
+                    # Quit and close shortcuts keep asking while their kind is on.
+                    return Verdict("confirm", closes, v.risk, v.decision_ms, v.backend, category="close")
+                note = " (confirmations off)" if not self.confirmations else " (asking for this is off)"
+                return Verdict("allow", v.reason + note, v.risk, v.decision_ms, v.backend)
         return v
 
     def line_check(self, cmd: Command) -> Verdict | None:
@@ -2279,8 +2385,24 @@ class SafetyGate:
             return Verdict("confirm", f"the typed line is over {TYPED_LINE_CAP} characters, too long to check")
         return None
 
+    def address_focus_after(self, cmd: Command) -> bool:
+        """Does a browser's address bar still hold focus after this line runs?
+        Cmd+L and Cmd+T focus it; plain typed text and Delete stay in it;
+        anything else may move focus, so the answer is no."""
+        if cmd.verb == "press":
+            keys = {_unside(k) for k in cmd.args["keys"]}
+            if keys in ({"cmd", "l"}, {"cmd", "t"}):
+                return True
+            if keys == {"delete"}:
+                return self.line.address_focus
+            return False
+        if cmd.verb in TEXT_VERBS and not self.chords():
+            return self.line.address_focus
+        return False
+
     def track_line(self, cmd: Command) -> None:
         """Update `typed_line` after a line that runs (command order)."""
+        self.line.address_focus = self.address_focus_after(cmd)
         if cmd.verb in TEXT_VERBS and not self.chords():
             line = self.typed_line + cmd.args["text"]
             rest = line_after(line)

@@ -116,12 +116,16 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     /// false: the user turned confirmations off; the brain asks only before
     /// quitting an app or closing a window or tab.
     public var confirmations: Bool?
+    /// Which kinds of confirmation ask: send, delete, pay, credentials,
+    /// close (safety/gate.ASK_CATEGORIES). nil: all of them. Only the app
+    /// that started the brain may narrow the list.
+    public var ask: [String]?
     /// Optional features this client implements: "ax.query", "live", "voice.out",
     /// "draw" (shapes, ink and the answer card), "draw.visible" (drawings are in the frames).
     public var capabilities: [String]?
 
     public init(client: String = Freefall.clientName, displays: [DisplayInfo], mode: InputMode, inputBackend: String, targetApp: String? = nil,
-                capture: CaptureMode = .defaultMode, confirmations: Bool = true,
+                capture: CaptureMode = .defaultMode, confirmations: Bool = true, ask: [String]? = nil,
                 capabilities: [String]? = Freefall.capabilities) {
         self.client = client
         self.displays = displays
@@ -131,6 +135,8 @@ public struct SessionCreate: Codable, Equatable, Sendable {
         self.target_app = targetApp
         self.capture = capture.rawValue
         self.confirmations = confirmations ? nil : false
+        // All kinds on needs no field (and an older brain ignores it).
+        self.ask = ask.flatMap { Set($0) == Set(["send", "delete", "pay", "credentials", "close"]) ? nil : $0.sorted() }
         self.capabilities = capabilities
     }
 }

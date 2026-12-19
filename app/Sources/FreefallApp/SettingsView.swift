@@ -108,6 +108,18 @@ struct SettingsView: View {
                     Text("Fast").tag(Theme.Buddy.Speed.fast)
                 }
                 .pickerStyle(.segmented)
+                Stepper(value: $state.answerLife, in: 0...60, step: 5) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text("Answers disappear after")
+                            Spacer()
+                            Text(state.answerLife == 0 ? "never" : "\(Int(state.answerLife)) s")
+                                .font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
+                        }
+                        Text("The written answers in the corner count down and dismiss themselves. Hovering pauses it; 0 keeps them until dismissed.")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
+                }
             }
             startupSection
             safetySection
@@ -123,12 +135,16 @@ struct SettingsView: View {
 
     var safetySection: some View {
         Section(header: FormHeader("Safety")) {
-            Toggle(isOn: $state.confirmRisky) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Ask before sending, deleting, paying or entering a password")
-                    Text("Off: Freefall asks only before quitting an app or closing a window or tab.").font(T.callout).foregroundStyle(P.ink2)
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Ask before…")
+                Text("One switch per kind of action. An action the gate cannot classify asks while any of the first four is on.")
+                    .font(T.callout).foregroundStyle(P.ink2)
             }
+            Toggle("Sending (messages, posts, submits)", isOn: $state.askSend)
+            Toggle("Deleting (remove, erase, uninstall)", isOn: $state.askDelete)
+            Toggle("Paying (purchases, transfers, orders)", isOn: $state.askPay)
+            Toggle("Entering passwords or keys", isOn: $state.askCredentials)
+            Toggle("Quitting an app, closing a window or tab", isOn: $state.askClose)
             Stepper(value: $state.countdown, in: 1...10) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack { Text("Countdown"); Spacer(); Text("\(state.countdown) s").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2) }
@@ -401,18 +417,39 @@ struct SettingsView: View {
                 Picker("Voice engine", selection: $state.voiceEngine) {
                     Text("On this Mac").tag(SpeechSettings.Engine.system)
                     Text("OpenAI (cloud)").tag(SpeechSettings.Engine.openai)
+                    Text("ElevenLabs (cloud)").tag(SpeechSettings.Engine.elevenlabs)
                 }
                 .disabled(!state.voiceOn)
                 .onChange(of: state.voiceEngine) { _, _ in state.voiceName = "" }
-                Picker("Voice", selection: $state.voiceName) {
-                    Text("Default").tag("")
-                    if state.voiceEngine == .system {
-                        ForEach(SystemSpeech.voices, id: \.id) { v in Text(v.name).tag(v.id) }
+                if state.voiceEngine == .elevenlabs {
+                    TextField("Voice ID", text: $state.voiceName, prompt: Text("Voice ID from elevenlabs.io"))
+                        .disabled(!state.voiceOn)
+                    if KeychainStore.has(account: "ELEVENLABS_API_KEY") && !elevenLabsDraft.replacing {
+                        LabeledContent("ElevenLabs key saved in Keychain") {
+                            Button("Replace") { elevenLabsDraft.beginReplacement() }
+                        }
                     } else {
-                        ForEach(SpeechSettings.cloudVoices, id: \.self) { Text($0.capitalized).tag($0) }
+                        HStack {
+                            SecureField("Paste your ElevenLabs key", text: $elevenLabsDraft.value)
+                            Button("Save") {
+                                if elevenLabsDraft.save(using: { KeychainStore.save($0, account: "ELEVENLABS_API_KEY") }) {
+                                    state.speechChanged()
+                                }
+                            }.disabled(!elevenLabsDraft.canSave)
+                        }
                     }
+                    if elevenLabsDraft.saveFailed { Text("Could not save to Keychain. Try again.").foregroundStyle(.red) }
+                } else {
+                    Picker("Voice", selection: $state.voiceName) {
+                        Text("Default").tag("")
+                        if state.voiceEngine == .system {
+                            ForEach(SystemSpeech.voices, id: \.id) { v in Text(v.name).tag(v.id) }
+                        } else {
+                            ForEach(SpeechSettings.cloudVoices, id: \.self) { Text($0.capitalized).tag($0) }
+                        }
+                    }
+                    .disabled(!state.voiceOn)
                 }
-                .disabled(!state.voiceOn)
                 HStack {
                     Text("Rate").accessibilityHidden(true)
                     Spacer()
@@ -427,15 +464,28 @@ struct SettingsView: View {
                         .accessibilityHint("Speaks one sample line in the chosen voice. No microphone needed.")
                 }
                 .disabled(!state.voiceOn)
-                Text(state.voiceEngine == .system
-                     ? "Spoken on this Mac: no key, nothing leaves your computer. The talk keys or Esc stop it at once."
-                     : (KeychainStore.has(account: "OPENAI_API_KEY")
-                        ? "Each reply's text goes to OpenAI with your OpenAI key and plays as it streams. The talk keys or Esc stop it at once."
-                        : "Needs an OpenAI key (Settings > Models). Until then replies are spoken on this Mac."))
+                Text(voiceEngineNote)
                     .font(T.callout).foregroundStyle(P.ink2)
             }
         }
         .onAppear { microphoneList = state.microphones.inputDevices() }
+    }
+
+    @ViewState var elevenLabsDraft = KeychainDraft()
+
+    var voiceEngineNote: String {
+        switch state.voiceEngine {
+        case .system:
+            return "Spoken on this Mac: no key, nothing leaves your computer. The talk keys or Esc stop it at once."
+        case .openai:
+            return KeychainStore.has(account: "OPENAI_API_KEY")
+                ? "Each reply's text goes to OpenAI with your OpenAI key and plays as it streams. The talk keys or Esc stop it at once."
+                : "Needs an OpenAI key (Settings > Models). Until then replies are spoken on this Mac."
+        case .elevenlabs:
+            return KeychainStore.has(account: "ELEVENLABS_API_KEY")
+                ? "Each reply's text goes to ElevenLabs with your key and plays as it streams. The key stays in this app; it is never handed to the brain. The talk keys or Esc stop it at once."
+                : "Needs an ElevenLabs key and a voice ID (elevenlabs.io > Voices). Until then replies are spoken on this Mac."
+        }
     }
 
     @ViewState var launchAtLogin = false

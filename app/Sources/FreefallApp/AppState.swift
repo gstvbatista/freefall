@@ -177,6 +177,24 @@ final class AppState: ObservableObject {
     /// on). Off: Freefall asks only before quitting an app or closing a window
     /// or tab. Sent to the brain in session.create.
     @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
+    /// One toggle per kind of confirmation (safety/gate.ASK_CATEGORIES).
+    @Published var askSend: Bool { didSet { defaults.set(askSend, forKey: "askSend"); captureChanged(oldValue != askSend) } }
+    @Published var askDelete: Bool { didSet { defaults.set(askDelete, forKey: "askDelete"); captureChanged(oldValue != askDelete) } }
+    @Published var askPay: Bool { didSet { defaults.set(askPay, forKey: "askPay"); captureChanged(oldValue != askPay) } }
+    @Published var askCredentials: Bool { didSet { defaults.set(askCredentials, forKey: "askCredentials"); captureChanged(oldValue != askCredentials) } }
+    @Published var askClose: Bool { didSet { defaults.set(askClose, forKey: "askClose"); captureChanged(oldValue != askClose) } }
+
+    /// The kinds that ask, for session.create. The legacy single toggle off
+    /// still means "only close/quit asks" for older brains (confirmations).
+    var askCategories: [String] {
+        var kinds: [String] = []
+        if askSend { kinds.append("send") }
+        if askDelete { kinds.append("delete") }
+        if askPay { kinds.append("pay") }
+        if askCredentials { kinds.append("credentials") }
+        if askClose { kinds.append("close") }
+        return kinds
+    }
     @Published var countdown: Int {
         didSet {
             let clamped = min(10, max(1, countdown))
@@ -261,6 +279,13 @@ final class AppState: ObservableObject {
     @Published var voiceEngine: SpeechSettings.Engine { didSet { defaults.set(voiceEngine.rawValue, forKey: "voiceEngine"); speechChanged() } }
     @Published var voiceName: String { didSet { defaults.set(voiceName, forKey: "voiceName"); speechChanged() } }
     @Published var voiceRate: Double { didSet { defaults.set(voiceRate, forKey: "voiceRate"); speechChanged() } }
+    /// Seconds an answer card stays on screen (0 = until dismissed).
+    @Published var answerLife: Double {
+        didSet {
+            defaults.set(answerLife, forKey: "answerLife")
+            DrawLimits.answerLife = answerLife
+        }
+    }
 
     /// The Live model's voice plays only with Speak replies on (opt-in, off by
     /// default) and never in a quiet session.
@@ -273,7 +298,8 @@ final class AppState: ObservableObject {
     /// The running session keeps its engine; swap it for the new settings.
     func speechChanged() {
         session?.speakLive = liveVoice
-        session?.setSpeech(speechSettings, key: { KeychainStore.read(account: "OPENAI_API_KEY") })
+        session?.setSpeech(speechSettings, key: { KeychainStore.read(account: "OPENAI_API_KEY") },
+                           elevenLabsKey: { KeychainStore.read(account: "ELEVENLABS_API_KEY") })
     }
 
     /// "Play a test reply" (onboarding and Settings > Voice): one fixed line in
@@ -286,7 +312,8 @@ final class AppState: ObservableObject {
         testVoice?.stop()
         var s = speechSettings
         s.enabled = true
-        testVoice = Speech.make(s, openAIKey: { KeychainStore.read(account: "OPENAI_API_KEY") })
+        testVoice = Speech.make(s, openAIKey: { KeychainStore.read(account: "OPENAI_API_KEY") },
+                                elevenLabsKey: { KeychainStore.read(account: "ELEVENLABS_API_KEY") })
         testVoice?.speak(text)
     }
 
@@ -493,6 +520,13 @@ final class AppState: ObservableObject {
         }
         driveConsent = d.bool(forKey: "driveConsent")
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
+        // The granular toggles inherit the old single toggle's state once.
+        let legacyAsk = d.object(forKey: "confirmRisky") as? Bool ?? true
+        askSend = d.object(forKey: "askSend") as? Bool ?? legacyAsk
+        askDelete = d.object(forKey: "askDelete") as? Bool ?? legacyAsk
+        askPay = d.object(forKey: "askPay") as? Bool ?? legacyAsk
+        askCredentials = d.object(forKey: "askCredentials") as? Bool ?? legacyAsk
+        askClose = d.object(forKey: "askClose") as? Bool ?? true
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
@@ -506,7 +540,9 @@ final class AppState: ObservableObject {
         captureMode = CaptureMode(rawValue: d.string(forKey: "captureMode") ?? "") ?? .defaultMode
         privateApp = d.string(forKey: "privateApp") ?? ""
         consent = Disclosure.Consent()
-        speechModel = LocalSpeechModel.named(d.string(forKey: "speechModel"))?.id ?? ""
+        let savedSpeechModel = d.string(forKey: "speechModel") ?? ""
+        speechModel = savedSpeechModel == BrainLaunch.Voice.appleSTT
+            ? savedSpeechModel : LocalSpeechModel.named(savedSpeechModel)?.id ?? ""
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
         autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
         updateDaily = d.bool(forKey: "updateDailyCheck")  // off unless turned on
@@ -517,6 +553,9 @@ final class AppState: ObservableObject {
         voiceEngine = SpeechSettings.Engine(rawValue: d.string(forKey: "voiceEngine") ?? "") ?? .system  // cloud is opt-in
         voiceName = d.string(forKey: "voiceName") ?? ""
         voiceRate = d.object(forKey: "voiceRate") as? Double ?? 0.5
+        let savedAnswerLife = d.object(forKey: "answerLife") as? Double ?? 15
+        answerLife = savedAnswerLife
+        DrawLimits.answerLife = savedAnswerLife
         pointerTolerance = PointerTolerance(rawValue: d.string(forKey: "pointerTolerance") ?? "") ?? .standard
         tasks = HistoryStore.load()
         // Before the set existed a plain flag was stored. An old `true`
@@ -915,7 +954,10 @@ final class AppState: ObservableObject {
         cfg.driveConsent = driveConsent
         cfg.captureMode = captureMode
         cfg.targetApp = captureMode == .app ? sharedApp : nil  // Private mode: input and capture stay in that app
-        cfg.confirmations = confirmRisky
+        // Older brains know only the single flag: off when every word-based
+        // kind is off (close/quit still asks there, as it always did).
+        cfg.confirmations = askSend || askDelete || askPay || askCredentials
+        cfg.askCategories = askCategories
         cfg.confirmCountdown = Double(countdown)
         cfg.captureEnabled = disclosureAccepted
         cfg.pointerTolerance = pointerTolerance
@@ -927,9 +969,11 @@ final class AppState: ObservableObject {
         cfg.speech = speechSettings
         // Read only when the cloud voice is picked; it stays in this process.
         cfg.speechKey = { KeychainStore.read(account: "OPENAI_API_KEY") }
+        cfg.elevenLabsKey = { KeychainStore.read(account: "ELEVENLABS_API_KEY") }
         // Push to talk's last path: Apple's speech, on this Mac only.
         cfg.onDeviceSpeech = AppleOnDeviceSpeech()
         cfg.speechLocale = SpeechFallback.locale(voiceLanguage: voiceLanguage)
+        cfg.appleSpeechPrimary = speechModel == BrainLaunch.Voice.appleSTT
         if quietSessions || firstLook {
             cfg = Self.withoutCapture(cfg, drawOnScreen: !quietSessions)
         }
@@ -1117,6 +1161,7 @@ final class AppState: ObservableObject {
         cfg.speakLive = false
         cfg.speech = nil  // silent: no spoken `say`, no Keychain read for a cloud voice
         cfg.speechKey = { nil }
+        cfg.elevenLabsKey = { nil }
         cfg.onDeviceSpeech = nil
         return cfg
     }
@@ -1305,7 +1350,8 @@ final class AppState: ObservableObject {
         // this Mac (the brain refuses it too), before asking for any consent.
         if voiceKeptLocal || voiceStaysLocal {
             wantsLive = false
-            notify(.liveRefused(model: LocalSpeechModel.named(speechModel), whisperServer: voiceLocal), state: .error)
+            notify(.liveRefused(model: LocalSpeechModel.named(speechModel), whisperServer: voiceLocal,
+                                appleSpeech: speechModel == BrainLaunch.Voice.appleSTT), state: .error)
             return
         }
         // The Live model's company must be in what the user accepted; if it

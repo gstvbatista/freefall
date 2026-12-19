@@ -36,7 +36,7 @@ from ..providers import get_provider
 from ..redact import error_text, redact
 from ..safety.acting import AgentActing, LockUnavailable
 from ..safety import egress
-from ..safety.gate import TypedLine
+from ..safety.gate import ASK_CATEGORIES, TypedLine
 from ..tasks import TaskStore
 from ..tasks.routines import Recording
 from ..elements import ElementStore
@@ -483,6 +483,16 @@ class Session:
             self.confirmations = True  # anyone may ask for confirmations
         elif asked is False and self.owner:
             self.confirmations = False  # only the app that started the brain turns them off
+        ask = data.get("ask")
+        if ask is not None:
+            # Which kinds of confirmation ask (safety/gate.ASK_CATEGORIES).
+            # As with `confirmations`, only the app that started the brain
+            # may narrow them; anyone may ask for all.
+            if not isinstance(ask, list) or not all(isinstance(a, str) for a in ask):
+                raise ValueError("invalid ask")
+            kinds = set(ask) & set(ASK_CATEGORIES)
+            if self.owner or kinds >= set(ASK_CATEGORIES):
+                self.ask_categories = kinds
         platform = data.get("platform")
         if platform is not None and platform not in PLATFORMS:
             raise ValueError("invalid platform")
@@ -614,6 +624,8 @@ class Session:
             try:
                 if not early_enabled(self.cfg):
                     return
+                if split_spec(self.cfg.stt)[0] == "apple":
+                    return  # the app transcribes; an early run here would only fail
                 self.early = EarlyTranscriber(make_stt(self.cfg.stt, self.cfg), 24000)
             except Exception:
                 return  # a bad setting or STT: transcribe at release as before
@@ -630,6 +642,8 @@ class Session:
         except AudioTooLong:
             raise
         except Exception as exc:
+            if split_spec(self.cfg.stt)[0] == "apple":
+                raise  # the user picked Apple's speech in the app; no model here steps in
             spec = local_speech.downloaded(exclude=self.cfg.stt)
             if spec is None:
                 raise
