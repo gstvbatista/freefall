@@ -21,6 +21,7 @@ public struct SpeechSettings: Equatable, Sendable {
     public enum Engine: String, CaseIterable, Sendable {
         case system  // on-device, default
         case openai  // cloud, optional
+        case elevenlabs  // cloud, optional: a voice ID and key from elevenlabs.io
     }
 
     /// Spoken replies are opt-in: off unless the user turned them on.
@@ -43,14 +44,20 @@ public struct SpeechSettings: Equatable, Sendable {
 }
 
 public enum Speech {
-    /// The engine for these settings, or nil when voice is off. The cloud
-    /// voice needs an OpenAI key; without one the on-device voice speaks.
-    public static func make(_ s: SpeechSettings, openAIKey: () -> String?) -> SpeechEngine? {
+    /// The engine for these settings, or nil when voice is off. A cloud
+    /// voice needs its key (ElevenLabs: a voice ID too); without one the
+    /// on-device voice speaks.
+    public static func make(_ s: SpeechSettings, openAIKey: () -> String?,
+                            elevenLabsKey: () -> String? = { nil }) -> SpeechEngine? {
         guard s.enabled else { return nil }
         let local = SystemSpeech(voice: s.engine == .system ? s.voice : nil, rate: s.rate)
         if s.engine == .openai, let key = openAIKey()?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
             let voice = s.voice.flatMap { SpeechSettings.cloudVoices.contains($0) ? $0 : nil } ?? "alloy"
             return OpenAISpeech(key: key, voice: voice, rate: s.rate, fallback: local)
+        }
+        if s.engine == .elevenlabs, let key = elevenLabsKey()?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !key.isEmpty, let voiceID = s.voice?.trimmingCharacters(in: .whitespacesAndNewlines), !voiceID.isEmpty {
+            return ElevenLabsSpeech(key: key, voiceID: voiceID, rate: s.rate, fallback: local)
         }
         return local
     }
@@ -227,6 +234,10 @@ public final class OpenAISpeech: SpeechEngine {
 
     /// URLSession streaming: yields the body in pieces as they arrive.
     public static func urlSessionFetch(_ request: URLRequest) -> AsyncThrowingStream<Data, Error> {
+        streamFetch(request)
+    }
+
+    static func streamFetch(_ request: URLRequest) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -251,6 +262,125 @@ public final class OpenAISpeech: SpeechEngine {
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
+// MARK: - Cloud (ElevenLabs), streamed
+
+/// ElevenLabs text to speech: any voice ID from elevenlabs.io, with the key
+/// saved in the Keychain (ELEVENLABS_API_KEY). Streams PCM16 24 kHz mono like
+/// the OpenAI voice and plays on the first chunk; on an error it falls back
+/// to the on-device voice.
+public final class ElevenLabsSpeech: SpeechEngine {
+    public let name = "elevenlabs"
+    public static let model = "eleven_flash_v2_5"
+
+    /// The streaming endpoint for one voice, asking for the player's format.
+    public static func endpoint(voiceID: String) -> URL {
+        let id = voiceID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? voiceID
+        return URL(string: "https://api.elevenlabs.io/v1/text-to-speech/\(id)/stream?output_format=pcm_24000")!
+    }
+
+    let key: String
+    let voiceID: String
+    let speed: Double
+    let sink: PCMSink
+    let fetch: OpenAISpeech.Fetch
+    let fallback: SpeechEngine?
+    /// Plain-words errors (never the key), for the client log.
+    public var onError: ((String) -> Void)?
+
+    private let lock = NSLock()
+    private var queue: [String] = []
+    private var worker: Task<Void, Never>?
+    private var generation = 0
+
+    public init(key: String, voiceID: String, rate: Double = 0.5, sink: PCMSink = VoicePlayer(),
+                fallback: SpeechEngine? = nil, fetch: @escaping OpenAISpeech.Fetch = OpenAISpeech.urlSessionFetch) {
+        self.key = key
+        self.voiceID = voiceID
+        // 0.5 -> 1x; the API takes 0.7...1.2.
+        let r = min(1, max(0, rate))
+        self.speed = r < 0.5 ? 0.7 + 0.6 * r : 1.0 + 0.4 * (r - 0.5)
+        self.sink = sink
+        self.fallback = fallback
+        self.fetch = fetch
+    }
+
+    public func request(for text: String) -> URLRequest {
+        var r = URLRequest(url: Self.endpoint(voiceID: voiceID))
+        r.httpMethod = "POST"
+        r.timeoutInterval = 20
+        r.setValue(key, forHTTPHeaderField: "xi-api-key")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = ["model_id": Self.model, "text": text,
+                                   "voice_settings": ["speed": (speed * 100).rounded() / 100]]
+        r.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        return r
+    }
+
+    public func speak(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        lock.lock()
+        queue.append(String(t.prefix(4_000)))
+        let start = worker == nil
+        let gen = generation
+        if start { worker = Task { [weak self] in await self?.drain(gen) } }
+        lock.unlock()
+    }
+
+    public func stop() {
+        lock.lock()
+        generation += 1
+        queue.removeAll()
+        worker?.cancel()
+        worker = nil
+        lock.unlock()
+        sink.flush()
+        fallback?.stop()
+    }
+
+    func next(_ gen: Int) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard gen == generation, !queue.isEmpty else {
+            if gen == generation { worker = nil }
+            return nil
+        }
+        return queue.removeFirst()
+    }
+
+    func current(_ gen: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return gen == generation && !Task.isCancelled
+    }
+
+    /// One line at a time, scheduled while it streams (see OpenAISpeech.drain).
+    func drain(_ gen: Int) async {
+        while let text = next(gen) {
+            var pending = Data()
+            var played = false
+            do {
+                for try await bytes in fetch(request(for: text)) {
+                    guard current(gen) else { return }
+                    pending.append(bytes)
+                    while pending.count >= OpenAISpeech.chunkBytes {
+                        sink.play(pending.prefix(OpenAISpeech.chunkBytes))
+                        pending.removeFirst(OpenAISpeech.chunkBytes)
+                        played = true
+                    }
+                }
+                guard current(gen) else { return }
+                let even = pending.count - pending.count % 2
+                if even > 0 { sink.play(pending.prefix(even)); played = true }
+            } catch {
+                guard current(gen) else { return }
+                onError?("ElevenLabs voice failed: \(OpenAISpeech.describe(error)); using the on-device voice")
+                if !played { fallback?.speak(text) }
+            }
         }
     }
 }

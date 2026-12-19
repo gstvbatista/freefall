@@ -32,7 +32,7 @@ extension OnboardingView {
                      isOn: $state.voiceOn, hint: "Turns spoken replies on or off. Answers stay written on screen either way.")
             if state.voiceOn {
                 HStack(spacing: 12) {
-                    OBSegments(label: "Reply voice", options: [(SpeechSettings.Engine.system, "On this Mac"), (.openai, "OpenAI")],
+                    OBSegments(label: "Reply voice", options: [(SpeechSettings.Engine.system, "On this Mac"), (.openai, "OpenAI"), (.elevenlabs, "ElevenLabs")],
                                selection: Binding(get: { state.voiceEngine }, set: { e in
                                    state.voiceEngine = e
                                    state.voiceName = ""
@@ -51,6 +51,11 @@ extension OnboardingView {
 
     var voiceNote: String {
         if state.voiceEngine == .system { return "Spoken on this Mac. Nothing leaves it." }
+        if state.voiceEngine == .elevenlabs {
+            return state.keyIsSaved("ELEVENLABS_API_KEY")
+                ? "Each reply's text goes to ElevenLabs. Set the voice ID in Settings > Voice."
+                : "Needs an ElevenLabs key and voice ID (Settings > Voice). Until then it speaks on this Mac."
+        }
         return state.keyIsSaved("OPENAI_API_KEY")
             ? "Each reply's text goes to OpenAI." : "Needs an OpenAI key. Until then it speaks on this Mac."
     }
@@ -73,6 +78,8 @@ extension OnboardingView {
                     if i > 0 { Rectangle().fill(OB.line).frame(height: 1).padding(.leading, 14) }
                     speechRow(m)
                 }
+                Rectangle().fill(OB.line).frame(height: 1).padding(.leading, 14)
+                appleRow
                 Rectangle().fill(OB.line).frame(height: 1).padding(.leading, 14)
                 cloudRow
             }
@@ -146,6 +153,30 @@ extension OnboardingView {
 
     func download(_ m: LocalSpeechModel) {
         speech.install(m.id) { [state] in state.speechModel = m.id }
+    }
+
+    var appleRow: some View {
+        let on = state.speechModel == BrainLaunch.Voice.appleSTT
+        return HStack(spacing: 12) {
+            Image(systemName: on ? "checkmark.circle.fill" : "apple.logo")
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(on ? OB.accentText : OB.ink2)
+                .frame(width: 22).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Apple Speech").font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+                Text("macOS's own speech recognition. No download, no key; your voice stays on this Mac.")
+                    .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            if on {
+                OBStatusTag(on: true, onText: "In use").obLabel("Apple Speech: in use")
+            } else {
+                Button("Use") { state.speechModel = BrainLaunch.Voice.appleSTT }
+                    .buttonStyle(OBSecondaryButton())
+                    .obControl("Use Apple Speech", hint: "macOS transcribes on this Mac. Asks for Speech Recognition permission on first use.")
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
     var cloudRow: some View {

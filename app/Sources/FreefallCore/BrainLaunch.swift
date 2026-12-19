@@ -371,6 +371,11 @@ public enum BrainLaunch {
 
         public static let localSTT = "whisper-local"
         public static let localURL = "http://127.0.0.1:8178/v1"
+        /// Apple's speech recognizer in this app (OnDeviceSpeech.swift), picked
+        /// as the speech-to-text itself, not just the fallback. The brain's
+        /// `apple:on-device` backend answers every utterance with
+        /// `speech_fallback`, and the app transcribes on this Mac.
+        public static let appleSTT = "apple:on-device"
 
         /// Shown in Settings > Voice; English names, codes as Whisper takes them.
         public static let languages: [(code: String, name: String)] = [
@@ -383,7 +388,9 @@ public enum BrainLaunch {
         /// can never inject another flag.
         public var serveArguments: [String] {
             var out: [String] = []
-            if let m = LocalSpeechModel.named(model) {
+            if model == Self.appleSTT {
+                out += ["--stt", Self.appleSTT]  // Apple's speech in the app; the brain never transcribes
+            } else if let m = LocalSpeechModel.named(model) {
                 out += ["--stt", m.id]  // a speech model the brain runs itself
             } else if local {
                 out += ["--stt", Self.localSTT]

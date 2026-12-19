@@ -67,10 +67,16 @@ public final class AppleOnDeviceSpeech: OnDeviceRecognizer {
     public init() {}
 
     public func supportsOnDevice(_ locale: Locale) -> Bool {
-        SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition ?? false
+        // macOS 26+: SpeechTranscriber manages its own models; the per-locale
+        // check happens in transcribe (supportedLocale is async-only).
+        if #available(macOS 26, *) { return true }
+        return SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition ?? false
     }
 
     public func authorize() async -> Bool {
+        // SpeechAnalyzer (macOS 26+) is fully on-device and needs no
+        // speech-recognition consent; only the SFSpeechRecognizer path does.
+        if #available(macOS 26, *) { return true }
         switch SFSpeechRecognizer.authorizationStatus() {
         case .authorized: return true
         case .notDetermined:
@@ -104,6 +110,18 @@ public final class AppleOnDeviceSpeech: OnDeviceRecognizer {
     }
 
     public func transcribe(_ pcm: Data, locale: Locale) async throws -> String {
+        // The newer recognizer first: it downloads its own language model
+        // (AssetInventory) and works with Siri and Dictation off. Fall back
+        // to SFSpeechRecognizer when it cannot (asset download refused...).
+        if #available(macOS 26, *) {
+            do {
+                return try await Self.analyzerTranscribe(pcm, locale: locale)
+            } catch OnDeviceSpeechError.nothingHeard {
+                throw OnDeviceSpeechError.nothingHeard
+            } catch {
+                // fall through to the SFSpeechRecognizer path below
+            }
+        }
         guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition else {
             throw OnDeviceSpeechError.notOnDevice
         }
@@ -124,6 +142,73 @@ public final class AppleOnDeviceSpeech: OnDeviceRecognizer {
                 }
             }
         }
+    }
+}
+
+// MARK: - SpeechAnalyzer (macOS 26+)
+
+@available(macOS 26, *)
+extension AppleOnDeviceSpeech {
+    /// Apple's newer on-device recognizer (SpeechAnalyzer/SpeechTranscriber).
+    /// Unlike SFSpeechRecognizer it manages its own language models: the
+    /// first use of a language downloads its assets, and neither Siri nor
+    /// Dictation needs to be on. Everything stays on this Mac.
+    static func analyzerTranscribe(_ pcm: Data, locale: Locale) async throws -> String {
+        guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
+            throw OnDeviceSpeechError.notOnDevice
+        }
+        let transcriber = SpeechTranscriber(locale: supported, transcriptionOptions: [],
+                                            reportingOptions: [], attributeOptions: [])
+        let id = supported.identifier(.bcp47)
+        let installed = await SpeechTranscriber.installedLocales.contains { $0.identifier(.bcp47) == id }
+        if !installed, let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            try await request.downloadAndInstall()
+        }
+        if await !AssetInventory.reservedLocales.contains(where: { $0.identifier(.bcp47) == id }) {
+            // Keeps the model from being evicted; a failure is not fatal.
+            _ = try? await AssetInventory.reserve(locale: supported)
+        }
+        guard let raw = buffer(pcm) else { throw OnDeviceSpeechError.noAudio }
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]),
+              let audio = convert(raw, to: format) else { throw OnDeviceSpeechError.noAudio }
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let results = Task { () -> String in
+            var text = ""
+            for try await result in transcriber.results { text += String(result.text.characters) }
+            return text
+        }
+        let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
+        continuation.yield(AnalyzerInput(buffer: audio))
+        continuation.finish()
+        do {
+            try await analyzer.start(inputSequence: stream)
+            try await analyzer.finalizeAndFinishThroughEndOfInput()
+        } catch {
+            results.cancel()
+            await analyzer.cancelAndFinishNow()
+            throw error
+        }
+        let text = try await results.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { throw OnDeviceSpeechError.nothingHeard }
+        return text
+    }
+
+    /// Push to talk's 24 kHz PCM16 in the format the analyzer asks for.
+    static func convert(_ buffer: AVAudioPCMBuffer, to format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        if buffer.format == format { return buffer }
+        guard let converter = AVAudioConverter(from: buffer.format, to: format) else { return nil }
+        let ratio = format.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 1024
+        guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return nil }
+        var fed = false
+        var error: NSError?
+        converter.convert(to: out, error: &error) { _, status in
+            if fed { status.pointee = .endOfStream; return nil }
+            fed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        return error == nil ? out : nil
     }
 }
 

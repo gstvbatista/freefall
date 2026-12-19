@@ -10,6 +10,8 @@
                           only when DeepSeek is the model, see cli.serve_notes)
   parakeet:v3, canary:180m-flash, whisper:small, whisper:turbo
                           a speech model on this computer, no key (audio/local_speech.py)
+  apple:on-device         Apple's speech recognizer in the macOS app, on that Mac
+                          only; the brain never transcribes (OnDeviceSpeech.swift)
   fake:<text>             returns fixed text (tests)
 
 `stt_language` (config, `--stt-language`) is an ISO 639-1 code such as "es"
@@ -380,6 +382,23 @@ class DeepSeekTranscription:
         return (resp.json().get("text") or "").strip()
 
 
+class AppleSpeechSTT:
+    """stt = "apple:on-device": Apple's speech recognizer in the macOS app,
+    on that Mac only. The brain never transcribes; raising LocalSpeechError
+    makes the session answer with `speech_fallback`, and the app transcribes
+    its own copy of the recording with SFSpeechRecognizer (OnDeviceSpeech.swift).
+    The message below shows only when Apple's recognizer heard nothing."""
+
+    name = "apple:on-device"
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
+        raise LocalSpeechError(
+            "Nothing heard. Try again or type.",
+            "Speech-to-text is Apple's on-device speech: the app transcribes its own copy of the "
+            "recording on that Mac; the brain sends the audio nowhere.",
+        )
+
+
 class SpeechOff(RuntimeError):
     """Push to talk is off: the planner runs on this computer and no speech
     model was picked for it (public #1220, safety/egress.keep_local)."""
@@ -410,10 +429,11 @@ class FakeSTT:
 
 
 def voice_stays_local(config: Config) -> bool:
-    """True when speech-to-text is the loopback Whisper server or a speech
-    model the brain runs itself ("Voice stays on this Mac"). Live mode, which
-    streams the mic to its model, is refused then."""
-    return split_spec(config.stt)[0] == LOCAL_VENDOR or is_local(config.stt)
+    """True when speech-to-text is the loopback Whisper server, a speech
+    model the brain runs itself, or Apple's on-device speech in the app
+    ("Voice stays on this Mac"). Live mode, which streams the mic to its
+    model, is refused then."""
+    return split_spec(config.stt)[0] in {LOCAL_VENDOR, "apple"} or is_local(config.stt)
 
 
 def make_stt(spec: str, config: Config) -> STT:
@@ -423,6 +443,8 @@ def make_stt(spec: str, config: Config) -> STT:
         return FakeSTT(model)
     if vendor == "off":
         return OffSTT()
+    if vendor == "apple":
+        return AppleSpeechSTT()
     if vendor == LOCAL_VENDOR:
         return LocalWhisper(model, config.base_url_unchecked(LOCAL_VENDOR), language)
     if vendor in {"openai", "groq", "openai-compatible"}:

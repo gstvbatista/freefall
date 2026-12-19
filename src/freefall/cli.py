@@ -132,6 +132,7 @@ def _key_vendor(spec: str) -> str | None:
         "parakeet",
         "canary",
         "whisper",
+        "apple",  # Apple's speech in the app (audio/stt.py AppleSpeechSTT)
     }:
         return None
     if vendor == "structured":

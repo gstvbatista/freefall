@@ -135,8 +135,14 @@ public struct CompanionNotice: Equatable, Sendable {
     /// on: changing only one would leave Live refused. What to do comes
     /// first, because the bubble cuts long text. For a setting it never says
     /// the voice stays here: a brain someone else started can ignore it.
-    public static func liveRefused(model: LocalSpeechModel?, whisperServer: Bool) -> CompanionNotice {
+    public static func liveRefused(model: LocalSpeechModel?, whisperServer: Bool,
+                                   appleSpeech: Bool = false) -> CompanionNotice {
         let why = " Live streams your voice to its model."
+        if appleSpeech {
+            return CompanionNotice(
+                short: "Apple Speech is picked: Live is off",
+                full: "To use Live, choose Cloud instead of Apple Speech in Settings > Voice > Speech recognition." + why)
+        }
         if let model {
             return CompanionNotice(
                 short: "\(model.name) is picked: Live is off",
