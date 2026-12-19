@@ -120,11 +120,22 @@ make_app() {
     cp ../src/freefall/model_picks.json "$app/Contents/Resources/model_picks.json"
   fi
   printf 'APPL????' > "$app/Contents/PkgInfo"
-  if [ -n "$SIGN_ID" ]; then
-    sign --force --options runtime "$TIMESTAMP" --entitlements "$ents" --sign "$SIGN_ID" "$app"
-  else
-    codesign --force --options runtime --entitlements "$ents" --sign - "$app"
-  fi
+  # A File Provider (iCloud/OneDrive) syncing this folder re-stamps Finder
+  # attributes on the fresh bundle while we sign; codesign then refuses it
+  # ("detritus"). Strip them and retry: the clean copy usually wins by try 2.
+  _signed=""
+  for _try in 1 2 3; do
+    xattr -cr "$app" 2>/dev/null || true
+    xattr -d com.apple.FinderInfo "$app" 2>/dev/null || true
+    if [ -n "$SIGN_ID" ]; then
+      sign --force --options runtime "$TIMESTAMP" --entitlements "$ents" --sign "$SIGN_ID" "$app" && _signed=1 && break
+    else
+      codesign --force --options runtime --entitlements "$ents" --sign - "$app" && _signed=1 && break
+    fi
+    echo "    signing hit fresh Finder attributes (file sync); cleaning and retrying ($_try/3)"
+    sleep 1
+  done
+  [ -n "$_signed" ] || { echo "    signing failed 3 times: pause iCloud/OneDrive sync for this folder and retry"; exit 1; }
   codesign --verify --strict "$app"
   echo "    built $app ($(codesign -dv "$app" 2>&1 | grep -E '^(Identifier|Signature)' | tr '\n' ' '))"
 }
