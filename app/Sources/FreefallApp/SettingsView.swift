@@ -86,6 +86,18 @@ struct SettingsView: View {
                 }
                 Toggle("Show the buddy", isOn: $state.showBuddy)
                 Toggle("Follow my cursor when idle", isOn: $state.followCursor)
+                Stepper(value: $state.buddyIdleHide, in: 0...120, step: 5) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text("Hide the buddy when idle")
+                            Spacer()
+                            Text(state.buddyIdleHide == 0 ? "never" : "after \(Int(state.buddyIdleHide)) s")
+                                .font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
+                        }
+                        Text("It comes back as soon as you talk or a task starts.").font(T.callout).foregroundStyle(P.ink2)
+                    }
+                }
+                .disabled(!state.showBuddy)
             }
             Section(header: FormHeader("Drawing on screen")) {
                 Toggle(isOn: $state.drawingOn) {

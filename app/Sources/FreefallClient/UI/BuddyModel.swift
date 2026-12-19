@@ -98,6 +98,13 @@ public final class BuddyModel: ObservableObject {
     @Published public var micLevel: Double = 0
     @Published public var ink: [Ink] = []
     @Published public var visible = true
+    /// Hide the buddy after this many seconds idle (0 = never). Any
+    /// activity (speech, a task, a confirmation, a bubble) shows it again.
+    public var idleHideAfter: Double = 0
+    /// True while the idle timer hid it; cleared by activity.
+    @Published public var idleHidden = false
+    /// What the overlay draws: the Show the buddy switch, minus the idle hide.
+    public var shown: Bool { visible && !idleHidden }
     @Published public private(set) var burstStart: Double?
     @Published public private(set) var ripple: (point: CGPoint, time: Double)? {
         didSet {}
@@ -136,6 +143,11 @@ public final class BuddyModel: ObservableObject {
         let changed = s != state
         state = s
         labelText = text ?? s.word
+        if changed || s != .idle {
+            // Activity shows a buddy the idle timer hid; a fresh idle
+            // restarts its countdown (lastStateChange).
+            idleHidden = false
+        }
         if changed {
             lastStateChange = Self.now
             Announcer.shared.announce("Freefall is \(labelText.isEmpty ? "idle" : labelText)")
@@ -155,8 +167,15 @@ public final class BuddyModel: ObservableObject {
     /// A few plain words on the pill: 40 characters at most, never cut mid-word.
     public func showError(_ text: String) { set(state: .error, text: CompanionNotice.fit(text)) }
 
-    public func say(_ text: String) { bubble = Bubble(text: text, style: .say, start: Self.now) }
-    public func transcript(_ text: String) { bubble = Bubble(text: text, style: .transcript, start: Self.now) }
+    public func say(_ text: String) {
+        bubble = Bubble(text: text, style: .say, start: Self.now)
+        idleHidden = false
+    }
+
+    public func transcript(_ text: String) {
+        bubble = Bubble(text: text, style: .transcript, start: Self.now)
+        idleHidden = false
+    }
 
     /// Who answered the confirmation pill; logged with every approval.
     public enum ConfirmSource: String, Sendable {
@@ -403,6 +422,10 @@ public final class BuddyModel: ObservableObject {
         }
         if let r = stateReset, t > r { stateReset = nil; set(state: .idle, text: "") }
         if let b = bubble, b.expired(at: t) { bubble = nil }
+        if idleHideAfter > 0, !idleHidden, state == .idle, confirm == nil, bubble == nil,
+           t - lastStateChange >= idleHideAfter {
+            idleHidden = true
+        }
         if let c = confirm, c.remaining(at: t) <= 0 { answerConfirm(false) }  // time-out means no
         if ink.contains(where: { $0.until < t }) { ink.removeAll { $0.until < t } }
         if let h = holdUntil, t >= h { holdUntil = nil; velocity = .zero }
