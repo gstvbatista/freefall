@@ -193,6 +193,23 @@ public final class BuddyModel: ObservableObject {
         confirm = Confirm(id: id, summary: summary, total: max(1, countdown), start: clock())
         set(state: .waiting, text: "Waiting for you")
         Announcer.shared.announce("Freefall wants to \(summary.lowercased()) in \(Int(countdown)) seconds", high: true)
+        scheduleConfirmExpiry(id: id)
+    }
+
+    /// The overlay's 60 Hz tick normally times the pill out; when that timer
+    /// is not running (overlay hidden, session paused) this wall-clock check
+    /// still retires it, so stale pills never pile up on screen.
+    func scheduleConfirmExpiry(id: String) {
+        guard let c = confirm, c.id == id else { return }
+        let left = c.remaining(at: clock())
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.25, left + 0.05)) { [weak self] in
+            guard let self, let c = self.confirm, c.id == id else { return }
+            if c.remaining(at: self.clock()) <= 0 {
+                self.answerConfirm(false)  // time-out means no, even with the overlay asleep
+            } else {
+                self.scheduleConfirmExpiry(id: id)  // hover paused it; check again later
+            }
+        }
     }
 
     /// A "no" always counts. A "yes" counts only from the user: never in the

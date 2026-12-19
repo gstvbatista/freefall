@@ -400,6 +400,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func show(_ name: String) {
         popover.performClose(nil)
+        // With a window open, Freefall acts like a normal app: Dock icon and
+        // Cmd-Tab, so Settings can be brought back. Accessory again when the
+        // last window closes (the menu-bar drop stays either way).
+        NSApp.setActivationPolicy(.regular)
         if let w = windows[name] {
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -412,8 +416,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         w.isReleasedWhenClosed = false
         w.center()
         windows[name] = w
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) {
+            [weak self] _ in
+            DispatchQueue.main.async { self?.backToAccessoryIfIdle() }
+        }
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Accessory again once no app window is left on screen.
+    func backToAccessoryIfIdle() {
+        if windows.values.allSatisfy({ !$0.isVisible }) { NSApp.setActivationPolicy(.accessory) }
     }
 }
 

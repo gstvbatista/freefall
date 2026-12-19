@@ -429,18 +429,66 @@ struct NoteCard: View {
 
 /// The written answer: headings, steps, lists and code; scrolls when long;
 /// Copy and close at the top. A click on the card dismisses it.
+/// Wall-clock countdown for one answer card. A class with its own Timer:
+/// the overlay re-renders the card's view struct at 60 fps, so any clock
+/// held by the struct itself is recreated every frame and never fires.
+final class CardCountdown: ObservableObject {
+    @Published private(set) var remaining: Double
+    let life: Double
+    var paused = false
+    var onExpire: () -> Void = {}
+    private var timer: Timer?
+
+    init(life: Double) {
+        self.life = life
+        remaining = life
+        guard life > 0 else { return }
+        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private func tick() {
+        guard !paused, remaining > 0 else { return }
+        remaining -= 0.1
+        if remaining <= 0 {
+            timer?.invalidate()
+            onExpire()
+        }
+    }
+
+    deinit { timer?.invalidate() }
+}
+
 struct AnswerCard: View {
     let text: String
     let icon: String?
     let accent: Color
     var onClose: () -> Void = {}
+    /// Seconds until the card retires itself, with a countdown ring like the
+    /// confirmation pill's. Hovering pauses it (reading, copying); 0 keeps
+    /// the card until dismissed.
+    let life: Double
     @ViewState private var copied = false
+    @ViewState private var hovering = false
+    @StateObject private var countdown: CardCountdown
+
+    init(text: String, icon: String?, accent: Color, life: Double = DrawLimits.answerLife,
+         onClose: @escaping () -> Void = {}) {
+        self.text = text
+        self.icon = icon
+        self.accent = accent
+        self.life = life
+        self.onClose = onClose
+        _countdown = StateObject(wrappedValue: CardCountdown(life: life))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: icon ?? "text.bubble.fill").foregroundStyle(accent).font(.system(size: 12, weight: .semibold))
                 Text("Freefall").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.ink2)
+                if life > 0 { AnswerCountdownRing(remaining: countdown.remaining, total: life, paused: hovering) }
                 Spacer()
                 // Plain SwiftUI taps (no AppKit buttons): the same in the panel and in offscreen renders.
                 CardButton(title: copied ? "Copied" : "Copy", symbol: copied ? "checkmark" : "doc.on.doc", help: "Copy the answer") {
@@ -463,10 +511,39 @@ struct AnswerCard: View {
         .floatingSurface(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture(perform: onClose)
+        .onAppear { countdown.onExpire = onClose }
+        .onHover { inside in
+            hovering = inside
+            countdown.paused = inside
+        }
         // Belt and braces with attributed(): no URL ever opens from the card.
         .environment(\.openURL, OpenURLAction { _ in .discarded })
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Freefall's answer")
+    }
+
+    /// The confirmation pill's countdown ring, sized for the card header.
+    struct AnswerCountdownRing: View {
+        let remaining: Double
+        let total: Double
+        var paused = false
+
+        var body: some View {
+            let secs = Int(max(0, remaining).rounded(.up))
+            let fraction = total > 0 ? max(0, remaining) / total : 0
+            // Full ring is green; it reddens as the time runs out.
+            let tone = Color(hue: 0.33 * fraction, saturation: 0.85, brightness: 0.9)
+            ZStack {
+                Circle().stroke(paused ? tone.opacity(0.25) : Theme.Palette.ink.opacity(0.12), lineWidth: 2)
+                Circle().trim(from: 0, to: fraction)
+                    .stroke(tone, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text("\(secs)").font(Theme.Typography.caption.monospacedDigit()).foregroundStyle(Theme.Palette.ink2)
+            }
+            .frame(width: 18, height: 18)
+            .animation(Theme.Motion.reduce ? nil : .linear(duration: 0.12), value: remaining)
+            .accessibilityLabel(paused ? "Auto-dismiss paused" : "Dismisses in \(secs) seconds")
+        }
     }
 
     var blocks: some View {

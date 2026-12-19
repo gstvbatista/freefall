@@ -79,6 +79,9 @@ public enum DrawLimits {
     public static let maxOnScreen = 24, maxKept = 8
     /// Seconds a drawing stays before it fades (unless kept).
     public static let life = 6.0
+    /// Seconds an answer card stays before dismissing itself, with a visible
+    /// countdown; 0 keeps it until dismissed. Set from Settings > General.
+    public static var answerLife = 15.0
     public static let colors = ["red", "orange", "yellow", "green", "mint", "teal", "cyan", "blue", "indigo", "purple",
                                 "pink", "brown", "gray", "white", "black"]
 }
