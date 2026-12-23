@@ -124,12 +124,31 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
     # Resolve the SDK lifespan forward reference before settings validation.
     Settings.model_rebuild()
     server = LocalHTTP if http else FastMCP
+    # Extra Host headers to accept, comma-separated (FREEFALL_MCP_HOSTS): a
+    # reverse proxy such as `tailscale serve` forwards its own name, which
+    # the SDK's DNS-rebinding protection would otherwise refuse (HTTP 421).
+    # The protection stays on; only the named hosts are added.
+    security = None
+    extra = [h.strip() for h in os.environ.get("FREEFALL_MCP_HOSTS", "").split(",") if h.strip()]
+    if http and extra:
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+        origins = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"]
+        for h in extra:
+            name = h.split(":", 1)[0]
+            hosts += [name, f"{name}:*"]
+            origins += [f"https://{name}", f"https://{name}:*"]
+        security = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True, allowed_hosts=hosts, allowed_origins=origins
+        )
     m = server(
         "freefall",
         host=host,
         port=port,
         stateless_http=http,
         lifespan=None if http else lifespan,
+        transport_security=security,
     )
 
     @m.tool()
