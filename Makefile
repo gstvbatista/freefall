@@ -79,7 +79,7 @@ test-swift:
 	app/scripts/test.sh
 
 clean:
-	rm -rf .venv app/build app/.build build/dmg dist
+	rm -rf .venv app/build app/build.noindex app/.build build/dmg dist
 
 # ---------------------------------------------------------------- monorepo parts (clients/MONOREPO.md)
 # These targets never write the installed app's brain path: `make venv` builds

@@ -1,5 +1,9 @@
 .build/
 build/
+# The real build dir; `build` is a symlink to it. The .noindex suffix keeps
+# Spotlight from listing the built Freefall.app next to the installed one.
+build.noindex/
+build
 .swiftpm/
 *.xcodeproj
 Package.resolved
