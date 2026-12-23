@@ -58,9 +58,12 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .toggleStyle(CanopySwitch())
             .safeAreaInset(edge: .top, spacing: 0) {
+                // An opaque bar: the form scrolls under this inset, so without
+                // a background the pane title sits on top of the content.
                 Text((pane ?? .general).rawValue).font(T.title).foregroundStyle(P.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20).padding(.top, 14)
+                    .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 8)
+                    .background(.bar)
             }
         }
         .tint(P.canopy)

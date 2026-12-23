@@ -134,7 +134,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Opening Freefall again (Dock, Finder, Spotlight) opens the command box,
     /// so it is reachable even when the menu-bar icon hides behind the notch.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !state.onboarded { show("onboarding") } else { openCommandBox() }
+        if !state.onboarded {
+            show("onboarding")
+            return false
+        }
+        // A window is already open (that is why the Dock icon shows): bring
+        // it forward instead of opening the command box on top of it.
+        if let w = windows.values.first(where: { $0.isVisible }) {
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            return false
+        }
+        openCommandBox()
         return false
     }
 
