@@ -62,7 +62,7 @@ struct SettingsView: View {
                 // a background the pane title sits on top of the content.
                 Text((pane ?? .general).rawValue).font(T.title).foregroundStyle(P.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 8)
+                    .padding(.horizontal, 20).padding(.vertical, 10)
                     .background(.bar)
             }
         }

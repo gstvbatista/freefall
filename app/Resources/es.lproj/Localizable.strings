@@ -174,3 +174,6 @@
 "English" = "English";
 "Português (Brasil)" = "Português (Brasil)";
 "Español" = "Español";
+
+/* Respuesta de prueba de la voz */
+"Hi, I'm Freefall. Hold the talk keys and tell me what to do." = "Hola, soy Freefall. Mantén las teclas de hablar y dime qué hacer.";
