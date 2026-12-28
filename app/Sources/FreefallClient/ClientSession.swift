@@ -856,7 +856,12 @@ public final class ClientSession {
         framesHeld = why.map { ($0, since) }
         if let why {
             events.log("frames held for \(Int(clock.now() - since)) s: \(why.rawValue)")
-            overlay?.model.showError(why.overlayText)
+            // The frames stay held either way; the overlay only says so while
+            // Freefall is working, listening or Live. An idle session nagging
+            // about every uncheckable page it passively watches is noise.
+            if busy || live != nil || overlay?.model.state != .idle {
+                overlay?.model.showError(why.overlayText)
+            }
         } else {
             events.log("frames flow again")
         }
